@@ -4,16 +4,18 @@ import android.content.Context
 import java.io.File
 
 /** glibc and Mesa were built for files/usr. */
-class Paths(val files: File, nativeLibs: File) {
-    constructor(context: Context) : this(context.filesDir, File(context.applicationInfo.nativeLibraryDir))
+class Paths(val files: File, nativeLibs: File, private val externalMedia: File? = null) {
+    constructor(context: Context) : this(
+        context.filesDir,
+        File(context.applicationInfo.nativeLibraryDir),
+        context.getExternalMediaDirs().firstOrNull()
+    )
 
     val prefix = File(files, "usr")
     val lib = File(prefix, "lib")
     val tmp = File(prefix, "tmp")
     val runtimeVersion = File(prefix, ".version")
-    /** libhybris can't read Android's properties itself. */
     val androidProperties = File(prefix, "etc/android.prop")
-    /** glibc reads files/usr/etc/resolv.conf, which Android doesn't have. */
     val resolvConf = File(prefix, "etc/resolv.conf")
     val xkb = File(prefix, "share/X11/xkb")
     val xLocales = File(prefix, "share/X11/locale")
@@ -36,7 +38,6 @@ class Paths(val files: File, nativeLibs: File) {
     val shipped get() = listOf(xkb, xLocales, gconv, sdl, eglVendors, drirc, hybris, hybrisIcd, glLayer, coldMemory,
                                windowManager, driverCheck, speedTest, speedTestSdl)
 
-    /** No /tmp on Android. */
     val xSocket = File(tmp, ".X11-unix/X$DISPLAY")
     val xLock = File(tmp, ".X$DISPLAY-lock")
     val audioSocket = File(tmp, "pocketfoundry-audio")
@@ -45,9 +46,7 @@ class Paths(val files: File, nativeLibs: File) {
     val frameRate = File(tmp, "pocketfoundry-frame-rate")
     val frames = File(tmp, "pocketfoundry-frames")
     val gpuMemory = File(tmp, "pocketfoundry-gpu-memory")
-    /** Out of backups: the game's sounds and fonts, written again at every start. */
     val coldFiles = File(files.parentFile, "no_backup/cold")
-    /** In Android's cache folder, which it may empty when storage runs low: the layer makes the blocks again. */
     val astcCache = File(files.parentFile, "cache/astc")
 
     val game = File(files, "game")
@@ -59,7 +58,8 @@ class Paths(val files: File, nativeLibs: File) {
     val gameStaging = File(files, "game.importing")
     val gameReplaced = File(files, "game.replaced")
 
-    val gameData = File(files, "factorio")
+    // write-data наружу: Android/media/<pkg>/Factorio виден проводнику и MTP без root.
+    val gameData = externalMedia?.let { File(it, "Factorio") } ?: File(files, "factorio")
     val config = File(gameData, "config/config.ini")
     val atlasCache = File(gameData, "atlas-cache.dat")
     val atlasCacheNames = File(gameData, "atlas-cache.dat.astc")
