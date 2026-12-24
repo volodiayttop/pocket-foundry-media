@@ -18,10 +18,6 @@ object Runtime {
     private fun asset(context: Context, name: String) =
         context.assets.open(name).bufferedReader().use { it.readText() }.trim()
 
-    /**
-     * The runtime's glibc and drivers' paths point where it was built to be unpacked, elsewhere for a second Android
-     * user, a work profile, or another app id.
-     */
     fun misplaced(context: Context): String? {
         val built = asset(context, "runtime.prefix")
         val here = Paths(context).prefix
@@ -39,9 +35,30 @@ object Runtime {
         if (!isInstalled(context)) install(context, paths)
         paths.home.mkdirs()
         paths.logs.mkdirs()
+        migrateWriteData(paths)
         writeProperties(paths)
         writeResolvConf(context, paths)
         writeFrameRate(context)
+    }
+
+    /** write-data переехал в Android/media/<pkg>/Factorio. Переносим старый приватный,
+     *  не удаляя оригинал и не перезаписывая существующее. Один раз, по маркеру. */
+    private fun migrateWriteData(paths: Paths) {
+        paths.gameData.mkdirs(); paths.mods.mkdirs(); paths.saves.mkdirs()
+        val marker = File(paths.gameData, ".migrated")
+        val old = File(paths.files, "factorio")
+        if (marker.exists() || old.path == paths.gameData.path || !old.isDirectory) return
+        old.walkTopDown().forEach { src ->
+            val dst = File(paths.gameData, src.relativeTo(old).path)
+            if (src.isDirectory) dst.mkdirs()
+            else if (!dst.exists()) {
+                dst.parentFile?.mkdirs()
+                runCatching { src.copyTo(dst, overwrite = false) }
+                    .onFailure { Log.w(TAG, "write-data migration: ${src.name}", it) }
+            }
+        }
+        runCatching { marker.createNewFile() }
+        Log.i(TAG, "write-data now at ${paths.gameData.path}")
     }
 
     private fun install(context: Context, paths: Paths) {
@@ -51,7 +68,6 @@ object Runtime {
         paths.runtimeVersion.writeText(version(context))
     }
 
-    /** Android's ro. properties don't change. */
     val properties: Map<String, String> by lazy {
         val property = Regex("""\[([^\]]*)]: \[(.*)]""")
         runCatching {
@@ -64,10 +80,6 @@ object Runtime {
 
     val vndk: String get() = properties["ro.vndk.version"].orEmpty()
 
-    /**
-     * On its own libhybris sees only /system/build.prop's properties, and Android's Vulkan loader, which it runs, finds
-     * the phone's driver by properties that can be elsewhere (ro.board.platform on a Huawei P40).
-     */
     private fun writeProperties(paths: Paths) {
         paths.androidProperties.writeText(properties.entries.joinToString("") { "${it.key}=${it.value}\n" })
     }
