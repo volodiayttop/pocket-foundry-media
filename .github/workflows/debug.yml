@@ -1,0 +1,43 @@
+name: Debug APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    container: registry.gitlab.com/fdroid/fdroidserver:buildserver-trixie@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
+    env:
+      RUNTIME_CACHE: /tmp/runtime-cache
+      RUNTIME_CACHE_SALT: fdroidserver:buildserver-trixie@sha256:dee12d536b891127ee984a699ce6542486f652b740f9f8ed56a9fa5b9c8a2bf2
+    steps:
+      - name: Git
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git gh > /dev/null
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Restore runtime cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/runtime-cache.sh restore || true
+      - name: Build
+        run: tools/fdroid-build.sh
+      - name: Save runtime cache
+        id: kept
+        run: tools/runtime-cache.sh kept >> "$GITHUB_OUTPUT" || true
+      - name: Sign with debug key
+        run: |
+          . tools/props.sh
+          keystore=$RUNNER_TEMP/debug.jks
+          keytool -genkey -v -keystore "$keystore" -alias debug -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug"
+          "/opt/android-sdk/build-tools/$BUILD_TOOLS/apksigner" sign \
+              --ks "$keystore" --ks-key-alias debug --ks-pass pass:android --key-pass pass:android \
+              --out build/fdroid/signed-debug.apk build/fdroid/dev.pocketfoundry_*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug-apk
+          path: build/fdroid/signed-debug.apk
